@@ -1,144 +1,408 @@
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>로또번호 행운제조기</title>
-  <style>
-    body { margin:0; font-family:"Noto Sans KR","Malgun Gothic",sans-serif; background:#18120a; color:#fffdf5; display:flex; justify-content:center; align-items:center; min-height:100vh; }
-    .frame { width:100%; max-width:430px; min-height:680px; background:#fffdf5; color:#2b1a03; border-radius:24px; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.35); display:flex; flex-direction:column; }
-    .stage { display:none; flex:1; flex-direction:column; justify-content:space-between; padding:18px; }
-    .stage.active { display:flex; }
-    .dark-stage { background:#18120a; color:#ffe794; text-align:center; }
-    .cover-img { width:100%; max-height:490px; object-fit:contain; margin:10px auto; cursor:pointer; }
-    .btn-gold { width:100%; padding:12px; border:2px solid #c18312; border-radius:12px; background:linear-gradient(180deg,#ffe588 0%,#e9b533 60%,#cf9218 100%); color:#2b1a03; font-size:15px; font-weight:800; cursor:pointer; }
-    .header { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-    .title { font-size:20px; font-weight:900; color:#8c5c12; margin:0; }
-    .timer { font-size:12px; font-weight:700; color:#8c6b29; margin-top:4px; }
-    .avatar { width:60px; height:60px; object-fit:cover; border-radius:10px; border:2px solid #e7c66b; }
-    .banner { margin:12px 0; padding:12px; border-radius:14px; background:#7a551c; border:2px solid #e7c66b; color:#ffe794; text-align:center; font-weight:800; }
-    .card { background:#fbf3dc; border:1px solid #dfc070; border-radius:14px; padding:10px; display:flex; flex-direction:column; gap:8px; }
-    .row { background:#fffef9; border:1px solid #ead6a3; border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; }
-    .balls { display:flex; gap:6px; }
-    .ball { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; border:1px solid #b88416; }
-  </style>
-</head>
-<body>
-  <div class="frame">
-    <section id="stage-auto" class="stage dark-stage active">
-      <div style="font-weight:700;">1 / 2 · 자서전 《흙에서 나고, 흙을 재며》</div>
-      <img src="./자서전.PNG" alt="자서전 표지" class="cover-img" onclick="showNovel()" />
-      <button class="btn-gold" onclick="showNovel()">🍀 로또 클릭</button>
-    </section>
+import os
+import random
+import tkinter as tk
+from tkinter import messagebox
 
-    <section id="stage-novel" class="stage dark-stage" onclick="openLotto()">
-      <div style="font-weight:700;">2 / 2 · 장편소설 《대체로 맑음, 간혹 안개》</div>
-      <img src="./소설-1.PNG" alt="소설 표지" class="cover-img" onclick="event.stopPropagation(); openLotto();" />
-      <button class="btn-gold" onclick="event.stopPropagation(); openLotto();">🍀 소설 화면 클릭 → 로또번호 행운제조기 실행</button>
-    </section>
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
-    <section id="stage-lotto" class="stage">
-      <div>
-        <div class="header">
-          <div>
-            <h1 class="title">🍀 로또번호 행운제조기</h1>
-            <div id="countdown" class="timer">역카운트: 5, 4, 3, 2, 1 (처음으로 재시작)</div>
-          </div>
-          <img src="./KIMGI.jpg" alt="KIMGI" class="avatar" onerror="this.style.display='none'" />
-        </div>
-        <div class="banner">★ ★ ★<br/>공식 행운 모델</div>
-        <label style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:8px;">
-          <input type="checkbox" id="useFixed" checked onchange="generateFive()" />
-          고정수 포함 (18, 27, 38)
-        </label>
-        <div id="results" class="card"></div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
-        <button class="btn-gold" onclick="generateFive()">행운 번호 5게임 추첨</button>
-        <button class="btn-gold" style="background:#f7e5b2;font-size:13px;" onclick="copyResults()">번호 복사하기 (카톡 공유용)</button>
-      </div>
-    </section>
-  </div>
+# 로또번호 행운제조기 - 최근 1년 최빈출 번호 기반(18, 27, 38 고정 옵션 지원)
+HOT_FIXED = [18, 27, 38]
 
-  <script>
-    const HOT_FIXED = [18, 27, 38];
-    const AUTO_RESET_SECONDS = 5;
-    let remaining = AUTO_RESET_SECONDS, timerId = null, lastGames = [];
+# 화면 순서: 1) 자서전 -> 2) 소설 -> 3) 로또번호 행운제조기
+INTRO_IMAGES = [
+    ("자서전.PNG", "자서전 《흙에서 나고, 흙을 재며》"),
+    ("소설-1.PNG", "장편소설 《대체로 맑음, 간혹 안개》"),
+]
 
-    function setStage(id) {
-      document.querySelectorAll(".stage").forEach(el => el.classList.remove("active"));
-      document.getElementById(id).classList.add("active");
-    }
-    function showNovel() { clearInterval(timerId); setStage("stage-novel"); }
-    function openLotto() { clearInterval(timerId); setStage("stage-lotto"); generateFive(); startCountdown(); }
+# 헤더 우측 상단에 표시할 프로필 사진 파일명 (스크립트와 같은 폴더에 배치)
+HEADER_AVATAR_FILE = "KIMGI.jpg"
 
-    function ballColor(n) {
-      if (n <= 10) return ["#fbc400", "#1f2937"];
-      if (n <= 20) return ["#2a7be4", "#ffffff"];
-      if (n <= 30) return ["#e84545", "#ffffff"];
-      if (n <= 40) return ["#8d96a0", "#ffffff"];
-      return ["#1f9d55", "#ffffff"];
-    }
-
-    function pickGame(useFixed) {
-      const pool = Array.from({length:45}, (_,i) => i+1);
-      if (!useFixed) {
-        for (let i=pool.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
-        return pool.slice(0,6).sort((a,b)=>a-b);
-      }
-      const rest = pool.filter(n => !HOT_FIXED.includes(n));
-      for (let i=rest.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [rest[i],rest[j]]=[rest[j],rest[i]]; }
-      return [...HOT_FIXED, ...rest.slice(0,3)].sort((a,b)=>a-b);
-    }
-
-    function generateFive() {
-      const useFixed = document.getElementById("useFixed").checked;
-      const labels = ["A","B","C","D","E"];
-      lastGames = labels.map(() => pickGame(useFixed));
-      const container = document.getElementById("results");
-      container.innerHTML = "";
-      labels.forEach((lbl, idx) => {
-        const row = document.createElement("div");
-        row.className = "row";
-        const ballsHtml = lastGames[idx].map(n => {
-          const [bg, fg] = ballColor(n);
-          return `<span class="ball" style="background:${bg};color:${fg};">${n}</span>`;
-        }).join("");
-        row.innerHTML = `<strong style="color:#5c3d08;">${lbl}게임</strong><div class="balls">${ballsHtml}</div>`;
-        container.appendChild(row);
-      });
-    }
-
-    function renderCountdown() {
-      const seq = [];
-      for (let i=remaining;i>=1;i--) seq.push(i);
-      document.getElementById("countdown").textContent = `역카운트: ${seq.join(", ")} (처음으로 재시작)`;
-    }
-
-    function startCountdown() {
-      remaining = AUTO_RESET_SECONDS;
-      renderCountdown();
-      timerId = setInterval(() => {
-        remaining -= 1;
-        if (remaining <= 0) {
-          clearInterval(timerId);
-          document.getElementById("useFixed").checked = true;
-          setStage("stage-auto");
-          return;
-        }
-        renderCountdown();
-      }, 1000);
-    }
-
-    function copyResults() {
-      const labels = ["A","B","C","D","E"];
-      const lines = ["🍀 로또번호 행운제조기 추첨 번호"];
-      lastGames.forEach((nums, i) => lines.push(`${labels[i]}게임: ` + nums.map(n=>String(n).padStart(2,"0")).join(", ")));
-      navigator.clipboard?.writeText(lines.join("\n"));
-      alert("추첨 번호가 복사되었습니다. 카카오톡에 붙여넣기 하세요!");
-    }
-  </script>
-</body>
-</html>
+AUTO_RESET_SECONDS = 30  # 로또 화면 진입 후 5, 4, 3, 2, 1 역카운트 뒤 처음부터 재실행
 
 
+def get_ball_color(n: int) -> str:
+    if n <= 10:
+        return "#fbc400"  # 노랑
+    elif n <= 20:
+        return "#2a7be4"  # 파랑
+    elif n <= 30:
+        return "#e84545"  # 빨강
+    elif n <= 40:
+        return "#8d96a0"  # 회색
+    else:
+        return "#1f9d55"  # 초록
+
+
+def generate_game(use_fixed: bool) -> list[int]:
+    if use_fixed:
+        pool = [n for n in range(1, 46) if n not in HOT_FIXED]
+        nums = HOT_FIXED + random.sample(pool, 3)
+    else:
+        nums = random.sample(range(1, 46), 6)
+    return sorted(nums)
+
+
+class LuckyGeneratorApp:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.root.title("로또번호 행운제조기")
+        self.root.geometry("430x680")
+        self.root.configure(bg="#fffdf5")
+        self.root.resizable(False, False)
+
+        self.use_fixed = tk.BooleanVar(value=True)
+        self.last_results = []
+
+        self.current_photo = None
+        self.header_avatar_photo = None
+        self.reset_timer_id = None
+        self.remaining_seconds = AUTO_RESET_SECONDS
+
+        # 3단계 화면 프레임
+        self.auto_frame = tk.Frame(self.root, bg="#18120a")   # 1단계: 자서전 화면
+        self.novel_frame = tk.Frame(self.root, bg="#18120a")  # 2단계: 소설 화면
+        self.main_frame = tk.Frame(self.root, bg="#fffdf5")   # 3단계: 로또번호 행운제조기 화면
+
+        self._build_autobiography_ui()
+        self._build_novel_ui()
+        self._build_main_ui()
+
+        self.restart_from_beginning()
+
+    def _cancel_reset_timer(self):
+        if self.reset_timer_id is not None:
+            self.root.after_cancel(self.reset_timer_id)
+            self.reset_timer_id = None
+
+    def _load_image(self, filename: str, fallback_title: str, max_size=(370, 490)):
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(base_dir, filename)
+        if HAS_PIL and os.path.exists(path):
+            img = Image.open(path)
+            img.thumbnail(max_size, Image.Resampling.LANCZOS)
+            return ImageTk.PhotoImage(img), None
+        return None, f"{fallback_title}\n({filename} 파일을 같은 폴더에 두세요)"
+
+    def restart_from_beginning(self):
+        """프로그램을 처음 상태(옵션/결과 초기화 및 1단계 자서전 화면)로 재실행합니다."""
+        self._cancel_reset_timer()
+        self.use_fixed.set(True)
+        self.last_results = []
+        self.remaining_seconds = AUTO_RESET_SECONDS
+        self.show_autobiography()
+
+    # -----------------------------
+    # 1단계: 자서전 화면 (+ 하단 로또 클릭 버튼)
+    # -----------------------------
+    def _build_autobiography_ui(self):
+        tk.Label(
+            self.auto_frame,
+            text="1 / 2  ·  자서전 《흙에서 나고, 흙을 재며》",
+            font=("Malgun Gothic", 11, "bold"),
+            fg="#ffe794",
+            bg="#18120a",
+        ).pack(pady=(16, 8))
+
+        self.auto_img_lbl = tk.Label(
+            self.auto_frame,
+            bg="#18120a",
+            fg="#fff3c4",
+            font=("Malgun Gothic", 13, "bold"),
+            justify="center",
+        )
+        self.auto_img_lbl.pack(expand=True, padx=16)
+
+        tk.Button(
+            self.auto_frame,
+            text="🍀 로또 클릭",
+            command=self.show_novel,
+            font=("Malgun Gothic", 13, "bold"),
+            bg="#e9b533",
+            fg="#2b1a03",
+            activebackground="#d4a02c",
+            relief="raised",
+            bd=2,
+            pady=10,
+            cursor="hand2",
+        ).pack(fill="x", padx=28, pady=(8, 22))
+
+    def show_autobiography(self):
+        self._cancel_reset_timer()
+        self.novel_frame.pack_forget()
+        self.main_frame.pack_forget()
+        self.auto_frame.pack(fill="both", expand=True)
+
+        filename, title = INTRO_IMAGES[0]
+        photo, fallback_text = self._load_image(filename, title)
+        self.current_photo = photo
+        if photo is not None:
+            self.auto_img_lbl.config(image=photo, text="")
+        else:
+            self.auto_img_lbl.config(image="", text=fallback_text)
+
+    # -----------------------------
+    # 2단계: 소설 화면 (동일한 구성, 클릭 시 로또 실행)
+    # -----------------------------
+    def _build_novel_ui(self):
+        self.novel_frame.bind("<Button-1>", self.on_novel_click)
+
+        title_lbl = tk.Label(
+            self.novel_frame,
+            text="2 / 2  ·  장편소설 《대체로 맑음, 간혹 안개》",
+            font=("Malgun Gothic", 11, "bold"),
+            fg="#ffe794",
+            bg="#18120a",
+        )
+        title_lbl.pack(pady=(16, 8))
+        title_lbl.bind("<Button-1>", self.on_novel_click)
+
+        self.novel_img_lbl = tk.Label(
+            self.novel_frame,
+            bg="#18120a",
+            fg="#fff3c4",
+            font=("Malgun Gothic", 13, "bold"),
+            justify="center",
+            cursor="hand2",
+        )
+        self.novel_img_lbl.pack(expand=True, padx=16)
+        self.novel_img_lbl.bind("<Button-1>", self.on_novel_click)
+
+        btn = tk.Button(
+            self.novel_frame,
+            text="🍀 소설 화면 클릭 → 로또번호 행운제조기 실행",
+            command=self.open_lotto_program,
+            font=("Malgun Gothic", 12, "bold"),
+            bg="#e9b533",
+            fg="#2b1a03",
+            activebackground="#d4a02c",
+            relief="raised",
+            bd=2,
+            pady=10,
+            cursor="hand2",
+        )
+        btn.pack(fill="x", padx=28, pady=(8, 22))
+
+    def show_novel(self):
+        self._cancel_reset_timer()
+        self.auto_frame.pack_forget()
+        self.main_frame.pack_forget()
+        self.novel_frame.pack(fill="both", expand=True)
+
+        filename, title = INTRO_IMAGES[1]
+        photo, fallback_text = self._load_image(filename, title)
+        self.current_photo = photo
+        if photo is not None:
+            self.novel_img_lbl.config(image=photo, text="")
+        else:
+            self.novel_img_lbl.config(image="", text=fallback_text)
+
+    def on_novel_click(self, _event=None):
+        self.open_lotto_program()
+
+    # -----------------------------
+    # 3단계: 로또번호 행운제조기 (5, 4, 3, 2, 1 역카운트 후 처음부터 실행)
+    # -----------------------------
+    def _build_main_ui(self):
+        header = tk.Frame(self.main_frame, bg="#fffdf5", pady=10, padx=16)
+        header.pack(fill="x")
+
+        title_box = tk.Frame(header, bg="#fffdf5")
+        title_box.pack(side="left", fill="x", expand=True)
+
+        tk.Label(
+            title_box,
+            text="🍀 로또번호 행운제조기",
+            font=("Malgun Gothic", 18, "bold"),
+            fg="#8c5c12",
+            bg="#fffdf5",
+            anchor="w",
+        ).pack(anchor="w")
+
+        self.timer_lbl = tk.Label(
+            title_box,
+            text="5, 4, 3, 2, 1 → 5",
+            font=("Malgun Gothic", 10, "bold"),
+            fg="#8c6b29",
+            bg="#fffdf5",
+            anchor="w",
+        ).pack(anchor="w", pady=(2, 0))
+
+        # 우측 상단: KIMGI.jpg 사진 표시
+        avatar_frame = tk.Frame(header, bg="#e7c66b", bd=2, relief="solid")
+        avatar_frame.pack(side="right")
+
+        photo, _ = self._load_image(HEADER_AVATAR_FILE, "KIMGI", max_size=(64, 64))
+        self.header_avatar_photo = photo
+        if photo is not None:
+            tk.Label(avatar_frame, image=photo, bg="#fffdf5").pack()
+        else:
+            tk.Label(
+                avatar_frame,
+                text="KIMGI",
+                font=("Malgun Gothic", 9, "bold"),
+                fg="#5c3d08",
+                bg="#fbf3dc",
+                width=7,
+                height=3,
+            ).pack()
+
+        banner = tk.Frame(
+            self.main_frame,
+            bg="#7a551c",
+            bd=2,
+            relief="solid",
+            padx=14,
+            pady=10,
+        )
+        banner.pack(fill="x", padx=18, pady=(0, 10))
+
+        tk.Label(
+            banner,
+            text="★ ★ ★",
+            font=("Malgun Gothic", 10, "bold"),
+            fg="#fde047",
+            bg="#7a551c",
+        ).pack()
+        tk.Label(
+            banner,
+            text="공식 행운 모델",
+            font=("Malgun Gothic", 14, "bold"),
+            fg="#ffe794",
+            bg="#7a551c",
+        ).pack(pady=(2, 0))
+
+        opt_frame = tk.Frame(self.main_frame, bg="#fffdf5")
+        opt_frame.pack(fill="x", padx=20, pady=(0, 8))
+
+        tk.Checkbutton(
+            opt_frame,
+            text="고정수 포함 (18, 27, 38)",
+            variable=self.use_fixed,
+            font=("Malgun Gothic", 10, "bold"),
+            fg="#4a3208",
+            bg="#fffdf5",
+            activebackground="#fffdf5",
+            selectcolor="#fff6c9",
+        ).pack(side="left")
+
+        self.result_frame = tk.Frame(
+            self.main_frame,
+            bg="#fbf3dc",
+            bd=1,
+            relief="solid",
+            padx=12,
+            pady=10,
+        )
+        self.result_frame.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+
+        btn_frame = tk.Frame(self.main_frame, bg="#fffdf5", pady=4)
+        btn_frame.pack(fill="x", padx=18, pady=(0, 14))
+
+        tk.Button(
+            btn_frame,
+            text="행운 번호 5게임 추첨",
+            command=self.run_generate,
+            font=("Malgun Gothic", 12, "bold"),
+            bg="#e9b533",
+            fg="#2b1a03",
+            activebackground="#d4a02c",
+            relief="raised",
+            bd=2,
+            pady=8,
+        ).pack(fill="x", pady=(0, 6))
+
+        tk.Button(
+            btn_frame,
+            text="번호 복사하기 (카톡 공유용)",
+            command=self.copy_results,
+            font=("Malgun Gothic", 10, "bold"),
+            bg="#f7e5b2",
+            fg="#3b290b",
+            relief="groove",
+            bd=1,
+            pady=6,
+        ).pack(fill="x")
+
+    def open_lotto_program(self):
+        self._cancel_reset_timer()
+        self.auto_frame.pack_forget()
+        self.novel_frame.pack_forget()
+        self.main_frame.pack(fill="both", expand=True)
+        self.run_generate()
+        self._start_auto_reset_countdown()
+
+    def _format_countdown_text(self, current: int) -> str:
+        # 역카운트 표시 예: 5, 4, 3, 2, 1 → 5 (남은 숫자부터 1까지 역순 나열)
+        start = max(1, current - 4)
+        seq = ", ".join(str(i) for i in range(current, start - 1, -1))
+        suffix = " … 1" if start > 1 else ""
+        return f"역카운트: {seq}{suffix}  ({current}초 후 재시작)"
+
+    def _start_auto_reset_countdown(self):
+        self.remaining_seconds = AUTO_RESET_SECONDS
+        self._tick_reset_timer()
+
+    def _tick_reset_timer(self):
+        if self.remaining_seconds <= 0:
+            self.restart_from_beginning()
+            return
+        self.timer_lbl.config(text=self._format_countdown_text(self.remaining_seconds))
+        self.remaining_seconds -= 1
+        self.reset_timer_id = self.root.after(1000, self._tick_reset_timer)
+
+    def run_generate(self):
+        for widget in self.result_frame.winfo_children():
+            widget.destroy()
+
+        self.last_results = [generate_game(self.use_fixed.get()) for _ in range(5)]
+        labels = ["A", "B", "C", "D", "E"]
+
+        for label, nums in zip(labels, self.last_results):
+            row = tk.Frame(self.result_frame, bg="#fffef9", pady=7, padx=8, bd=1, relief="ridge")
+            row.pack(fill="x", pady=4)
+
+            tk.Label(
+                row,
+                text=f"{label}게임",
+                font=("Malgun Gothic", 10, "bold"),
+                fg="#5c3d08",
+                bg="#fffef9",
+                width=6,
+                anchor="w",
+            ).pack(side="left")
+
+            balls = tk.Frame(row, bg="#fffef9")
+            balls.pack(side="left", expand=True)
+
+            for n in nums:
+                color = get_ball_color(n)
+                fg_color = "#1f2937" if n <= 10 else "#ffffff"
+                canvas = tk.Canvas(
+                    balls, width=38, height=38, bg="#fffef9", highlightthickness=0
+                )
+                canvas.pack(side="left", padx=4)
+                canvas.create_oval(2, 2, 36, 36, fill=color, outline="#b88416", width=1)
+                canvas.create_text(
+                    19, 19, text=str(n), fill=fg_color, font=("Malgun Gothic", 11, "bold")
+                )
+
+    def copy_results(self):
+        if not self.last_results:
+            return
+        lines = ["🍀 로또번호 행운제조기 추첨 번호"]
+        for label, nums in zip(["A", "B", "C", "D", "E"], self.last_results):
+            lines.append(f"{label}게임: " + ", ".join(f"{n:02d}" for n in nums))
+        text = "\n".join(lines)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        messagebox.showinfo("복사 완료", "추첨 번호가 클립보드에 복사되었습니다.\n카카오톡에 붙여넣기 하세요!")
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = LuckyGeneratorApp(root)
+    root.mainloop()
